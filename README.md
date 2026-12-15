@@ -6,7 +6,7 @@ This study includes centenarians from the Dutch 100-plus Study.
 It uses whole-blood PacBio DNA methylation data.
 It examines the association between chrX CpG methylation and MMSE scores.
 
-This repository contains three steps and seven Python scripts.
+This repository contains three steps and seven Python scripts for sample preparation, quality control (QC), and association analysis. Functional annotation and sensitivity-analysis scripts are outside the scope of this repository.
 
 ## 2. Repository structure
 
@@ -33,7 +33,9 @@ The original participant-level datasets are not distributed with the code. Acces
 
 Do not commit actual participant identifiers (GWAS, PacBio, or 100-plus Study IDs), participant-level phenotype data, genetic data, or epigenetic data. The column names and input schemas below describe the required file formats; they do not contain participant-level values.
 
-Keep input data, generated outputs, and local configurations containing participant identifiers outside the repository or in Git-ignored local directories. Check scripts, documentation, logs, and staged files before committing changes.
+Keep the workflow directory, input data, generated outputs, and local configurations outside the source repository. Do not share participant-level logs or generated results without authorization. The scripts report progress and aggregate counts without intentionally printing real participant identifiers. Unexpected errors from local file operations can still contain private paths or values; keep all logs private.
+
+The repository uses `.gitignore` to exclude common data, output, local configuration, and log files. This is an additional safeguard, not a guarantee of confidentiality. Before each commit, check the exact files being staged. Do not stage private files, even if they are not covered by an ignore rule.
 
 The directory names `step1/`, `step2/`, and `step3/` refer to the source code in this repository. The directory names `Step_1/`, `Step_2/`, and `Step_3/` refer to the local workflow input and output directories.
 
@@ -53,58 +55,65 @@ Main dependencies:
 
 The dependency versions are recorded in `environment.yml`.
 
-Run preparation:
+### 3.1 Environment setup
 
-1. Create the `xci_0` environment from `environment.yml` if it does not already exist.
-2. Activate the `xci_0` environment.
-3. Set the local input and output paths in the scripts.
-4. Create the local working directories.
-5. Provide the excluded sample ID through a private local configuration or runtime input for both Step 2 scripts.
-6. Run the scripts in order: `step1/` → `step2/` → `step3/`.
+Run these commands from the source repository root in a Bash shell on Linux:
 
 ```bash
-conda env create -f environment.yml  # If xci_0 does not exist
+# Create the environment only if xci_0 does not exist.
+conda env create -f environment.yml
 conda activate xci_0
-
-mkdir -p Step_1/Input Step_1/Output
-mkdir -p Step_2/Output
-mkdir -p Step_3/Input Step_3/Output
 ```
 
-Run the Conda commands from the repository root directory. Create the input and output directories at your local workflow root. Run the Python commands in Sections 5–7 from the repository root directory.
+If `xci_0` already exists, skip the creation command and activate it directly.
 
-The scripts require local data paths. Set these paths before running the workflow. Do not publish paths that identify internal institutional storage or individual participants.
+### 3.2 Local runtime configuration
 
-Example local working directory (placeholder):
+All seven scripts read `WORKFLOW_ROOT` from the process environment. The sample-selection script also reads `MMSE_FILE` and `BED_ROOT`. Both QC scripts read the same `EXCLUDED_SAMPLE_ID` at runtime.
 
-```text
-/path/to/local/workflow
+| Environment variable | Used by | Required value |
+|---|---|---|
+| `WORKFLOW_ROOT` | All seven scripts | Local workflow directory for input and output files |
+| `MMSE_FILE` | `make_centenarian_sample_list.py` | Local path to the MMSE CSV |
+| `BED_ROOT` | `make_centenarian_sample_list.py` | Local directory containing per-sample BED subdirectories |
+| `EXCLUDED_SAMPLE_ID` | Both Step 2 scripts | Authentic ID of the predefined low-coverage sample, supplied privately at runtime |
+
+Set the path variables as follows. Replace only the placeholders with authorized local paths. Do not edit the source scripts to add confidential paths or IDs.
+
+```bash
+export WORKFLOW_ROOT="/path/to/local/workflow"
+export MMSE_FILE="/path/to/local/phenotypes/100plus_mmse.csv"
+export BED_ROOT="/path/to/local/methylation"
+
+mkdir -p "$WORKFLOW_ROOT/Step_1/Input" "$WORKFLOW_ROOT/Step_1/Output"
+mkdir -p "$WORKFLOW_ROOT/Step_2/Output"
+mkdir -p "$WORKFLOW_ROOT/Step_3/Input" "$WORKFLOW_ROOT/Step_3/Output"
 ```
 
-Use the same local workflow root for intermediate files and analysis outputs across all scripts.
+Use a `WORKFLOW_ROOT` outside the source repository. Place the authorized input files in the local locations described in Section 4. Supply `EXCLUDED_SAMPLE_ID` only when running Step 2, using the instructions in Section 6.3.
+
+During execution, all seven Python commands are run from the source repository root. The lowercase source directories (`step1/`, `step2/`, `step3/`) are distinct from the uppercase local workflow directories.
 
 ## 4. Input data
 
-### 4.1 Raw Inputs
+### 4.1 Raw inputs
 
 | Input | Required Columns / Content |
 |---|---|
 | `Step_1/Input/pb_samples_phenotypes_20240425.txt` | TSV; `pacbio_id`, `ID_GWAS`, `ID_100plus`, `PHENOTYPE`, `SEX` |
-| `100plus_mmse.csv` | `studysubjectid`, `harmonized_contact_nr`, `mmse_score_imputed` |
-| Per-sample `*.cpg.combined.bed` | Columns 1, 2, 4, and 6: chromosome, start, methylation, coverage |
+| File specified by `MMSE_FILE` | `studysubjectid`, `harmonized_contact_nr`, `mmse_score_imputed` |
+| Per-sample BED files under `BED_ROOT` | Columns 1, 2, 4, and 6: chromosome, start, methylation, coverage |
 | `Step_3/Input/final_model_samples_correct_age_cellprops.tsv` | `pacbio_id`, `SEX`, `mmse_score_imputed`, `PC1`–`PC10`, education, age, and six blood cell proportions |
 
-Example local MMSE path (placeholder):
+All `Step_1/` and `Step_3/` input locations in the table are relative to `WORKFLOW_ROOT`.
+
+The sample-selection script constructs BED paths using the following structure, where `{pacbio_id}` is a placeholder for an authorized local identifier:
 
 ```text
-/path/to/local/phenotypes/100plus_mmse.csv
+BED_ROOT/{pacbio_id}/{pacbio_id}.cpg.combined.bed
 ```
 
-Example local BED path (placeholder):
-
-```text
-/path/to/local/methylation/{pacbio_id}/{pacbio_id}.cpg.combined.bed
-```
+Actual participant identifiers and measurements are handled only in authorized local inputs, runtime configuration, and outputs. They must not be included in the published source files.
 
 ### 4.2 ID Mapping and Format Requirements
 
@@ -112,7 +121,7 @@ Example local BED path (placeholder):
 2. Join MMSE data using `ID_100plus ↔ studysubjectid`.
 3. Standardize `SEX` values as `F` and `M`.
 4. Ensure that `pacbio_id` is unique in each sample table.
-5. Ensure that chrX `start` positions are unique within each sample.
+5. Ensure that chrX `start` positions are unique within each sample. The methylation script averages duplicate starts, but the coverage script rejects duplicate chrX starts.
 6. Ensure that `studysubjectid` is unique among MMSE records with contact 0.
 
 ### 4.3 Step_3 covariates
@@ -205,8 +214,9 @@ Processing steps:
 1. Collect the union of chrX CpG sites across all samples.
 2. Sort CpG sites by genomic coordinate.
 3. Build the matrix using column 4 of the BED files.
-4. Retain unobserved values as NaN.
-5. Export the methylation matrix.
+4. Average methylation values for duplicate starts within a sample, if present.
+5. Retain unobserved values as NaN.
+6. Export the methylation matrix.
 
 **Output:** `chrX_methylation_matrix.tsv`.
 
@@ -239,7 +249,7 @@ python step1/make_chrX_coverage_matrix_centenarian.py
 
 Both scripts first exclude the predefined low-coverage sample.
 
-Both QC scripts must obtain the excluded sample ID from a private local configuration or another private runtime input. Use the same ID in both scripts. Do not hardcode a real participant ID in any published script or commit it to Git.
+Both QC scripts read the excluded sample ID from `EXCLUDED_SAMPLE_ID`. Each requires exactly one matching sample. Use the same ID for both scripts. Do not include an actual participant ID in the source code, README, configuration committed to Git, or shell history.
 
 All outputs in this section are saved in `Step_2/Output/`.
 
@@ -290,13 +300,17 @@ Processing steps:
 4. Mask methylation values as NaN where coverage is below the required threshold.
 5. Mask methylation values as NaN where coverage is NaN.
 6. Preserve existing NaN methylation values.
-7. Export the final NaN matrix.
+7. Export the final NaN matrix before any imputation.
+8. Generate and export an additional column-mean-imputed matrix.
 
-**Final Output:**
+**Outputs:**
 
-```text
-chrX_usable_matrix_10X_80pct_NaN.tsv
-```
+| File | Content |
+|---|---|
+| `chrX_usable_matrix_10X_80pct_NaN.tsv` | QC-filtered methylation matrix with missing values retained; used by both Step 3 association scripts |
+| `chrX_usable_matrix_10X_80pct_imputed.tsv` | Additional matrix with column-mean imputation; **not used in the association analyses reported here** |
+
+Both matrices contain participant-level information and must remain in private local storage.
 
 With 247 samples, at least 198 samples must meet the coverage threshold.
 
@@ -306,10 +320,20 @@ It is not equivalent to the proportion of non-missing methylation values.
 
 ### 6.3 Execution Order
 
+In the same Bash session, privately enter the authorized excluded sample ID. The input is not echoed or placed directly in the command history.
+
 ```bash
-python step2/Coverage_and_CpG_completeness_exploration.py
+read -rs -p "Excluded sample ID: " EXCLUDED_SAMPLE_ID
+printf '\n'
+export EXCLUDED_SAMPLE_ID
+
+python step2/Coverage_and_CpG_completeness_exploration.py &&
 python step2/make_chrX_usable_matrix.py
+
+unset EXCLUDED_SAMPLE_ID
 ```
+
+If either QC script fails, resolve the error locally before starting Step 3. Do not include the actual ID in command examples or share the runtime environment.
 
 ## 7. Step_3 — Association analysis
 
@@ -326,10 +350,11 @@ Common processing steps:
 2. Exclude samples with missing MMSE values or covariates.
 3. Divide methylation percentages by 100.
 4. Use CpG-specific complete cases for each CpG.
-5. Fit the regression model.
-6. Export the full association results and candidate results.
+5. Use residualization to fit the covariate-adjusted linear regression model for each CpG.
+6. Compute the standard error and two-sided t-test P-value using residual degrees of freedom from the full model.
+7. Export the full association results and candidate results.
 
-No imputation is performed on methylation values.
+Neither association script uses imputed methylation values. Both read the NaN matrix, not the additional imputed matrix generated by Step 2.
 
 All outputs in this section are saved in `Step_3/Output/`.
 
@@ -397,7 +422,7 @@ The full primary result table excludes CpGs for which model estimates could not 
 
 N varies across CpGs and is not equal to a fixed cohort size.
 
-The values 235 and 1,159,396 are validation checks hardcoded in the scripts.
+The primary script validates the cohort size of 235. The stratified script validates the 1,159,396 CpG columns in the input matrix. These are aggregate validation values, not participant-level data. A retained input CpG does not necessarily yield a valid regression estimate.
 
 ### 7.4 Execution Order
 
@@ -413,7 +438,7 @@ python step3/sex_stratified_chrX.py
 | Sample QC | Exclude the predefined low-coverage sample |
 | Coverage | Female ≥10×; Male ≥5× |
 | Completeness | ≥80%; denominator of 247 samples |
-| Methylation missing values | Use the NaN matrix; no imputation |
+| Methylation missing values | Use the NaN matrix for association analysis; the separate imputed matrix is not used |
 | Association | Use CpG-specific complete cases |
 | Age | `age_entrance_interview` |
 | Primary covariates | Sex, age, education, PC1–PC10, and six blood cell proportions |
