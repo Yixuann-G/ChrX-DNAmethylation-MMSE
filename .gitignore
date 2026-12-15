@@ -1,0 +1,47 @@
+
+# Local input data and analysis outputs
+**/Input/
+**/Output/
+**/input/
+**/output/
+**/data/
+**/results/
+
+# Private local configuration
+.env
+.env.*
+config.local.*
+excluded_sample_id.txt
+
+# Participant-level data files
+*.csv
+*.tsv
+*.bed
+*.vcf
+*.vcf.gz
+*.bam
+*.bai
+*.cram
+*.crai
+*.parquet
+*.npy
+*.npz
+*.pkl
+
+# Python cache and local environments
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Jupyter notebooks and checkpoints
+*.ipynb
+.ipynb_checkpoints/
+
+# Logs and Slurm outputs
+*.log
+slurm-*.out
+*.err
+
+# macOS metadata
+.DS_Store
